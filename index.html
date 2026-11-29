@@ -74,7 +74,7 @@
 </section>
 <section class="card hidden" id="progressCard" data-app-view="progress"><h2>Mein Lernfortschritt</h2><div id="progressDashboard" class="muted">Noch keine eigenständigen Trainingseinheiten gespeichert.</div></section>
 <div id="lesson" class="hidden"></div>
-<section id="report" class="card hidden"><div class="tag">Training report · Version 4.0</div><h2>Dein Tagesbericht</h2><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Beim Speichern wird als Dateiname Englischtraining_JJJJ-MM-TT.pdf vorgeschlagen (mit dem Datum dieser Trainingseinheit). Danach „E-Mail vorbereiten“ antippen und die PDF-Datei im Mailprogramm als Anhang hinzufügen.</p><div id="emailFallback" class="notice hidden" aria-live="polite"><b>Langer Bericht – E-Mail-Text bereit</b><p>Das Mailprogramm wird mit einer kurzen Nachricht geöffnet. Der vollständige Berichtstext einschließlich JSON wurde in die Zwischenablage kopiert. Im Nachrichtenfeld bitte den kurzen Text durch den kopierten vollständigen Text ersetzen.</p><p><a id="openMailDraft" href="#">Mailprogramm erneut öffnen</a> · <button type="button" id="copyEmailBody" class="secondary">Vollständigen E-Mail-Text kopieren</button></p><textarea id="emailFallbackBody" rows="8" readonly aria-label="Vollständiger vorbereiteter E-Mail-Text"></textarea></div></section>
+<section id="report" class="card hidden"><div class="tag">Training report · Version 4.0</div><h2>Dein Tagesbericht</h2><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden no-print" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der strukturierte JSON-Bericht wird nach Abschluss automatisch übertragen. Die E-Mail darf erst vorbereitet werden, wenn die Serverbestätigung vorliegt. Einen JSON-Anhang brauchst du nicht. Bitte füge weiterhin den PDF-Bericht bei; er wird für die bestehende PDF-Textauslesung benötigt.</p></section>
 <section class="card hidden" id="historyCard" data-app-view="progress"><h2>Dein Lernverlauf</h2><p class="muted">Die Daten bleiben in diesem Browser auf diesem Tablet. Beim Löschen der Browserdaten kann der Verlauf verloren gehen.</p><div id="history">Noch keine abgeschlossenen Einheiten.</div><div class="actions"><button id="csv" class="secondary">Verlauf für Excel exportieren</button></div></section>
 <section class="card hidden" id="settingsCard" data-app-view="settings">
   <div class="tag">EINSTELLUNGEN</div>
@@ -111,7 +111,7 @@ function saveWeakTopics(q){localStorage.setItem('englishTrainingWeakTopics',JSON
 let sections=[], currentSession=null, draft=null, sessionIndex=0, started=0, listeningText='';
 const HISTORY_KEY='englishTrainingHistory',DRAFT_KEY='englishTrainingDraft',REPORT_QUEUE_KEY='englishTrainingPendingReports';
 const REPORT_SOURCE="English Training – Grade 7";
-const REPORT_TEST_MODE=false,REPORT_VERSION="4.0";
+const REPORT_TEST_MODE=false,REPORT_VERSION="4.0",REPORT_SCHEMA_VERSION="1.1";
 let isFlushingReports=false;
 let reportRetryTimer=null;
 function scheduleReportRetry(){if(reportRetryTimer!==null)return;reportRetryTimer=window.setTimeout(()=>{reportRetryTimer=null;flushPendingReports()},30000)}
@@ -122,6 +122,9 @@ function createReportId(){
  bytes[6]=(bytes[6]&0x0f)|0x40;bytes[8]=(bytes[8]&0x3f)|0x80;
  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
  return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20);
+}
+function createReportPayload(report){
+ return {schemaVersion:REPORT_SCHEMA_VERSION,source:REPORT_SOURCE,testMode:REPORT_TEST_MODE,version:REPORT_VERSION,generatedAt:report.generatedAt||new Date().toISOString(),reportId:report.reportId,report};
 }
 function getPendingReports(){const q=readJSON(REPORT_QUEUE_KEY,[]);return Array.isArray(q)?q:[]}
 function savePendingReports(q){localStorage.setItem(REPORT_QUEUE_KEY,JSON.stringify(q))}
@@ -143,27 +146,38 @@ async function flushPendingReports(){
  if(isFlushingReports)return;
  const pending=getPendingReports();if(!pending.length)return;
  if(!navigator.onLine){
-  setReportTransferStatus(pending[0].reportId,'pending','Keine Internetverbindung. Der JSON-Bericht bleibt auf diesem Gerät gespeichert und wird bei der nächsten Verbindung erneut übertragen.');
+  setReportTransferStatus(pending[0].reportId,'pending','Keine Internetverbindung. Der JSON-Bericht bleibt lokal gesichert und wird bei der nächsten Verbindung erneut übertragen.');
+  scheduleReportRetry();
   return;
  }
  isFlushingReports=true;
  try{
   for(const payload of pending){
+   setReportTransferStatus(payload.reportId,'pending','Der JSON-Bericht wird automatisch übertragen …');
    try{
     const response=await fetch('/api/report',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const result=await response.json().catch(()=>null);
     if(!response.ok||!result?.ok||result.reportId!==payload.reportId){
      if(response.status===503||result?.error==='report_ingest_not_configured'){
-      setReportTransferStatus(payload.reportId,'pending','Die automatische JSON-Übertragung ist noch nicht vollständig eingerichtet. Der Bericht bleibt lokal gesichert; bis zur Aktivierung enthält die E-Mail vorsorglich weiterhin den JSON-Bericht.');
+      setReportTransferStatus(payload.reportId,'pending','Die automatische JSON-Übertragung ist noch nicht bestätigt. Der Bericht bleibt lokal gesichert; ein automatischer Wiederholungsversuch folgt.');
+      scheduleReportRetry();
       break;
      }
-     throw new Error(result?.error||('HTTP '+response.status));
+     const details=[
+      result?.error||('HTTP '+response.status),
+      result?.upstreamError?('Google: '+result.upstreamError):'',
+      result?.upstreamStatus?('HTTP Google '+result.upstreamStatus):'',
+      result?.upstreamContentType||'',
+      result?.upstreamRedirected?'Google-Weiterleitung erkannt':''
+     ].filter(Boolean).join(' · ');
+     throw new Error(details||'keine gültige Serverbestätigung erhalten');
     }
     savePendingReports(getPendingReports().filter(x=>x.reportId!==payload.reportId));
     updateStoredReportTransfer(payload.reportId,{status:'uploaded',uploadedAt:new Date().toISOString()});
-    setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und bestätigt. Für die E-Mail muss nur noch die PDF-Datei angehängt werden.');
+    setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und vom Server bestätigt. Ein JSON-Anhang ist nicht erforderlich; bitte weiterhin den PDF-Bericht zur E-Mail hinzufügen.');
    }catch(error){
-    setReportTransferStatus(payload.reportId,'pending','Die JSON-Übertragung ist noch nicht bestätigt. Der Bericht bleibt lokal gespeichert; ein erneuter Versuch erfolgt automatisch. Die E-Mail enthält vorsorglich weiterhin den JSON-Bericht.');
+    const reason=String(error?.message||error||'unbekannter Fehler').slice(0,220);
+    setReportTransferStatus(payload.reportId,'pending','JSON-Übertragung nicht bestätigt ('+reason+'). Bericht bleibt lokal gespeichert; automatischer Wiederholungsversuch folgt.');
     scheduleReportRetry();
     break;
    }
@@ -172,7 +186,7 @@ async function flushPendingReports(){
 }
 function queueReportTransfer(report){
  if(!report?.reportId)return;
- const payload={source:REPORT_SOURCE,testMode:REPORT_TEST_MODE,version:REPORT_VERSION,reportId:report.reportId,report};
+ const payload=createReportPayload(report);
  const pending=getPendingReports();
  if(!pending.some(x=>x.reportId===payload.reportId)){pending.push(payload);savePendingReports(pending);}
  setReportTransferStatus(report.reportId,'pending','Der JSON-Bericht wird automatisch übertragen …');
@@ -593,6 +607,21 @@ function makeSections(){
  {title:'Translation',sub:'4 Minuten · Übersetzen',html:unit('translationTask','Übersetzung','Lies zuerst den deutschen Satz und achte auf die Zeitangabe. Verwende eine passende englische Zeitform. Bei “last Saturday” oder “yesterday” verwendest du normalerweise Simple Past.',`<p>Translate into English: <b>${esc(tr.de)}</b></p><input id="translation" type="text" placeholder="English translation …">`),items:()=>{const a=norm($('translation').value);const correct=[tr.answer,...(tr.accepted||[])].some(v=>a===norm(v));return [{id:'translation-answer',label:'Englischer Satz',correct,expected:tr.answer,answer:$('translation').value.trim(),feedback:tr.help}]},ready:()=>$('translation').value.trim().length>0,open:false},
  {title:'Viewing',sub:'4 Minuten · Bildbeschreibung',html:unit('viewingPicture',`Bild: ${viewScene.title}`,viewScene.help,`<figure class="viewing-photo"><img src="${viewScene.src}&v=23" alt="${esc(viewScene.alt)}" loading="eager" decoding="async"><figcaption class="muted">${esc(viewScene.caption)} <span>Photo: <a href="${esc(viewScene.page)}" target="_blank" rel="noopener noreferrer">${esc(viewScene.credit)} / Pexels</a></span></figcaption></figure><p>${esc(viewScene.task)}</p><textarea id="viewing" placeholder="I can see …"></textarea><p class="muted">Selbstkontrolle: Prüfe die folgenden Punkte in deiner Beschreibung.</p>${selfChecks('viewing',['Ich habe mindestens drei vollständige Sätze geschrieben.','Ich habe Present Continuous verwendet (am/is/are + Verb-ing).','Ich habe mindestens drei passende Details aus dem Bild beschrieben.'])}`),items:()=>[0,1,2].map(i=>({id:`viewing-check-${i+1}`,label:['Mindestens zwei vollständige Sätze','Present Continuous verwendet','Mindestens drei Bilddetails genannt'][i],correct:$(`viewing-check-${i+1}`).checked,expected:'Bitte prüfe diesen Punkt in deiner Beschreibung.',answer:$(`viewing-check-${i+1}`).checked?'Selbst geprüft':'Noch nicht angekreuzt',feedback:'Selbstkontrolle – keine automatische Sprachbewertung.'})),ready:()=>$('viewing').value.trim().split(/\s+/).filter(Boolean).length>=8,open:true}
  ];
+ const questionContext=question=>({
+  id:question.id,label:question.label,prompt:question.prompt,
+  options:(question.opts||[]).map(option=>({value:option[0],text:option[1]})),
+  correctAnswer:question.answer,hint:question.help||''
+ });
+ currentSession.reportContext={
+  schemaVersion:REPORT_SCHEMA_VERSION,
+  Vocabulary:{items:vocab.map((entry,index)=>({number:index+1,direction:entry.direction||'en-de',english:entry.word?.en||'',german:entry.word?.de||'',page:entry.word?.page??null,sourceSection:entry.word?.section||''}))},
+  Grammar:{instruction:'Complete the sentences using the correct past form. Pay attention to time expressions and negative forms.',variant:currentSession.sectionVariants?.Grammar??currentSession.variant,questions:grammar.map(questionContext)},
+  Reading:{passage:rb.text,questions:readingQuestions.map(questionContext),initiallyVisibleQuestions:readingVisible().map(questionContext),extraQuestionsUnlocked:false},
+  Listening:{transcript:lb.text,questions:listeningQuestions.map(questionContext),playback:'Browser text-to-speech'},
+  Writing:{task:wb.task,instruction:wb.help,placeholder:wb.placeholder,selfCheckCriteria:['Mindestens zwei vollständige Sätze','Simple Past verwendet','Großschreibung und Satzzeichen geprüft']},
+  Translation:{sourceText:tr.de,expectedAnswer:tr.answer,acceptedAnswers:[tr.answer,...(tr.accepted||[])],hint:tr.help},
+  Viewing:{sceneTitle:viewScene.title,imageAlt:viewScene.alt,caption:viewScene.caption,task:viewScene.task,hint:viewScene.help,sourcePage:viewScene.page,photoCredit:viewScene.credit,imageUrl:viewScene.src}
+ };
  return sections;
 }
 function saveDraft(){if(!currentSession||$('lesson').classList.contains('hidden'))return;const inputs=[...$('lesson').querySelectorAll('input,select,textarea')].map(x=>({id:x.id,name:x.name,type:x.type,value:x.value,checked:x.checked}));currentSession.inputValues=inputs;currentSession.textResponses={writing:$('writing')?.value||'',viewing:$('viewing')?.value||''};localStorage.setItem(DRAFT_KEY,JSON.stringify({session:currentSession,inputs,lessonVisible:true,savedAt:Date.now()}))}
@@ -837,7 +866,8 @@ function repeatVocabularyAudio(index){
  speakVocabularyAudio(index);
 }
 function finishSession(){if(Object.keys(currentSession.results).length!==7)return;const graded=sections.filter(s=>!s.open);const firstCorrect=graded.reduce((n,s)=>n+(currentSession.firstResults[s.title]?.items.filter(x=>x.correct&&firstAttemptUnassisted(s.title,currentSession.firstResults[s.title],x.id)).length||0),0);const firstTotal=graded.reduce((n,s)=>n+(currentSession.firstResults[s.title]?.total||0),0);const finalCorrect=graded.reduce((n,s)=>n+(currentSession.results[s.title]?.items.filter(x=>x.correct).length||0),0);const finalTotal=graded.reduce((n,s)=>n+(currentSession.results[s.title]?.finalTotal||0),0);const hints=Object.keys(currentSession.hintUsed).length;const attempts=Object.values(currentSession.attempts).reduce((a,b)=>a+b,0)+Object.values(currentSession.vocabTaskAttempts||{}).reduce((a,b)=>a+b,0);const areaStats={};sections.forEach(s=>{const r=currentSession.results[s.title],f=currentSession.firstResults[s.title];areaStats[s.title]={firstAccuracy:s.open?null:(f?Math.round(f.items.filter(x=>x.correct&&firstAttemptUnassisted(s.title,f,x.id)).length/f.total*100):null),firstUnassistedCorrect:s.open?null:(f?f.items.filter(x=>x.correct&&firstAttemptUnassisted(s.title,f,x.id)).length:0),firstCorrect:f?.correct??null,firstTotal:f?.total??0,finalCorrect:r?.finalCorrect??null,finalTotal:r?.finalTotal??0,attempts:r?.attempts??0,hints:r?.hints??0,open:s.open,passed:r?.passed??false}});
- const result={reportId:createReportId(),date:currentSession.date,mode:currentSession.mode,unlockedSchoolPages:getUnlockedSchoolPages(),newlyUnlockedSchoolPages:getPendingSchoolPages(),vocabularyPages:[...new Set(currentSession.vocab.map(x=>x.word.page).filter(Boolean))].sort((a,b)=>a-b),viewingScene:currentSession.viewingScene?.title||'',openTexts:{writing:$('writing')?.value||'',viewing:$('viewing')?.value||''},minutes:Math.max(1,Math.round((Date.now()-currentSession.startedAt)/60000)),firstScore:firstCorrect,firstTotal,firstPercent:firstTotal?Math.round(firstCorrect/firstTotal*100):0,finalScore:finalCorrect,finalTotal,finalPercent:finalTotal?Math.round(finalCorrect/finalTotal*100):0,hints,attemptCount:attempts,completed:7,answers:currentSession.results,firstResults:currentSession.firstResults,areaStats,sessionIndex:currentSession.sessionIndex};rememberViewingScene(currentSession.viewingScene?.id);rememberVocabulary();const completedMode=currentSession.mode;const h=getHistory();h.push(result);localStorage.setItem(HISTORY_KEY,JSON.stringify(h));localStorage.removeItem(DRAFT_KEY);if(isProgressSession(completedMode))localStorage.removeItem(SCHOOL_PENDING_KEY);currentSession=null;renderReport(result);renderHistory();queueReportTransfer(result);}
+ if(currentSession.reportContext?.Reading)currentSession.reportContext.Reading.extraQuestionsUnlocked=(currentSession.readingVisibleCount||2)>2;
+ const result={schemaVersion:REPORT_SCHEMA_VERSION,appVersion:REPORT_VERSION,generatedAt:new Date().toISOString(),taskContext:currentSession.reportContext||{},reportId:createReportId(),date:currentSession.date,mode:currentSession.mode,unlockedSchoolPages:getUnlockedSchoolPages(),newlyUnlockedSchoolPages:getPendingSchoolPages(),vocabularyPages:[...new Set(currentSession.vocab.map(x=>x.word.page).filter(Boolean))].sort((a,b)=>a-b),viewingScene:currentSession.viewingScene?.title||'',openTexts:{writing:$('writing')?.value||'',viewing:$('viewing')?.value||''},minutes:Math.max(1,Math.round((Date.now()-currentSession.startedAt)/60000)),firstScore:firstCorrect,firstTotal,firstPercent:firstTotal?Math.round(firstCorrect/firstTotal*100):0,finalScore:finalCorrect,finalTotal,finalPercent:finalTotal?Math.round(finalCorrect/finalTotal*100):0,hints,attemptCount:attempts,completed:7,answers:currentSession.results,firstResults:currentSession.firstResults,areaStats,sessionIndex:currentSession.sessionIndex};rememberViewingScene(currentSession.viewingScene?.id);rememberVocabulary();const completedMode=currentSession.mode;const h=getHistory();h.push(result);localStorage.setItem(HISTORY_KEY,JSON.stringify(h));localStorage.removeItem(DRAFT_KEY);if(isProgressSession(completedMode))localStorage.removeItem(SCHOOL_PENDING_KEY);currentSession=null;renderReport(result);renderHistory();queueReportTransfer(result);}
 function renderReport(r){$('report').dataset.reportDate=r.date;$('report').dataset.reportId=r.reportId||'';$('mainNav').classList.add('hidden');document.querySelectorAll('[data-app-view]').forEach(el=>el.classList.add('hidden'));$('lesson').classList.add('hidden');$('report').classList.remove('hidden');$('progressCard').classList.add('hidden');$('historyCard').classList.add('hidden');const rows=sections.map(s=>{const a=r.answers[s.title];const first=r.firstResults[s.title];const label=s.title==='Vocabulary'?'30 Vokabeln einzeln bearbeitet':s.open?(a.passed?'Selbstkontrolle vollständig':'Selbstkontrolle unvollständig – nicht automatisch bewertet'):a.passed?'Alle Prüfpunkte richtig':'Nach 3 Versuchen Lösung angesehen';const firstUnassisted=r.areaStats?.[s.title]?.firstUnassistedCorrect??0;return `<div class="report-task"><b>${s.title}</b><div><span class="report-chip ${a.passed?'ok':'warn'}">${esc(label)}</span><span class="report-chip">${s.title==='Vocabulary'?a.items.length+' Einzelaufgaben · '+a.attempts+' Prüfversuche':a.attempts+'/3 Versuche'}</span><span class="report-chip">${a.hints} Hinweise</span></div>${a.auto?`<p class="muted">Erster Überprüfungsversuch ohne Hinweis: ${firstUnassisted}/${first?.total??0} richtig. Endstand: ${a.finalCorrect}/${a.finalTotal} richtig.</p>`:'<p class="muted">Deine Textantwort wurde dokumentiert, aber nicht automatisch sprachlich benotet. Die Checkliste ist eine Selbstkontrolle.</p>'}${s.title==='Writing'?`<p><b>Geschriebener Text:</b><br>${esc(r.openTexts?.writing||'')}</p>`:s.title==='Viewing'?`<p><b>Bildmotiv:</b> ${esc(r.viewingScene||'')}</p><p><b>Bildbeschreibung:</b><br>${esc(r.openTexts?.viewing||'')}</p>`:''}<ul class="feedback-list">${a.items.map(x=>`<li>${x.correct?'✓':'✗'} <b>${esc(x.label)}:</b> ${esc(x.answer)}${a.hintItems?.includes(x.id)?' <span class=\"report-chip warn\">Hinweis benutzt</span>':''}${!x.correct&&x.expected?` · <span class="muted">Lösung / Prüfkriterium: ${esc(x.expected)}</span>`:''}${r.firstResults[s.title]?.items.find(y=>y.id===x.id)&&!r.firstResults[s.title].items.find(y=>y.id===x.id).correct?' <span class="report-chip warn">im ersten Versuch falsch</span>':''}</li>`).join('')}</ul></div>`}).join('');const assisted=r.mode==='guided',practice=r.mode==='practice',sessionLabel=practice?'Zusätzliches Training (voll gewertet)':assisted?'Gemeinsam / mit Unterstützung':'Eigenständig';$('reportBody').innerHTML=`<p><b>Date:</b> ${esc(r.date)} · <b>Duration:</b> ${r.minutes} minutes · <b>Session:</b> ${sessionLabel}</p><p><b>Freigegebene Schulbuchseiten:</b> ${esc((r.unlockedSchoolPages||[]).join(', '))} · <b>Vokabelseiten in dieser Einheit:</b> ${esc((r.vocabularyPages||[]).join(', ')||'–')}</p><div class="notice"><b>Neu hinzugefügte Schulbuchseiten seit dem letzten Bericht:</b> ${r.newlyUnlockedSchoolPages?.length?esc(r.newlyUnlockedSchoolPages.join(', ')):'Keine neuen Seiten'}</div>${assisted?'<div class="notice warning">Diese Einheit wurde gemeinsam bearbeitet. Sie wird dokumentiert, aber nicht als individueller Lernstand gewertet.</div>':practice?'<div class="notice">Zusätzliches Training: Diese Einheit wird vollständig wie ein reguläres Training gewertet. Fehler und Hinweise fließen in die reguläre Wiederholungsplanung ein.</div><div class="score">Ergebnis: ${r.firstScore}/${r.firstTotal} · ${r.firstPercent}%</div><p><b>Erster Versuch ohne Hinweise:</b> ${r.firstScore} von ${r.firstTotal}. <b>Endstand:</b> ${r.finalScore}/${r.finalTotal} (${r.finalPercent}%).</p>':`<div class="score">${r.firstScore}/${r.firstTotal} · ${r.firstPercent}%</div><p><b>Erster Versuch ohne Hinweise:</b> ${r.firstScore} von ${r.firstTotal}. <b>Endstand:</b> ${r.finalScore}/${r.finalTotal} (${r.finalPercent}%).</p>`}<p><b>Hinweise verwendet:</b> ${r.hints} · <b>Überprüfungen insgesamt:</b> ${r.attemptCount}</p><h3>Ergebnisse nach Lernbereich</h3>${rows}<h3>Was wiederholt werden sollte</h3><p>${r.mode==='practice'?'Fehler und Hinweise aus diesem zusätzlichen Training werden wie bei regulären Einheiten für die Wiederholung berücksichtigt.':r.hints?'Aufgaben mit geöffnetem Hinweis werden in der nächsten Einheit als Unterstützungsbedarf berücksichtigt. ':''}${r.mode==='guided'?'Aus dieser gemeinsam bearbeiteten Einheit werden keine individuellen Wiederholungsaufgaben abgeleitet.':r.answers.Vocabulary.items.filter(x=>!x.correct).length?'Fehler beim Wortschatz wurden für die Wiederholung vorgemerkt.':'Keine endgültig falschen Vokabelantworten in dieser Einheit.'}</p><p class="muted">Erstversuche und Endstand werden getrennt geführt. Bei Writing und Viewing bewertet die Website nur die angekreuzte Selbstkontrolle, nicht die sprachliche Qualität des Textes.</p>`;}
 function tryRestore(){const d=readJSON(DRAFT_KEY,null);if(!d?.session||!d.lessonVisible)return;draft=d;$('resumeBox').classList.remove('hidden');$('resumeBox').innerHTML=`<b>Offene Einheit gefunden</b><p class="muted">Begonnen am ${new Date(d.session.startedAt).toLocaleString('de-DE')}. Du kannst sie an der letzten Stelle fortsetzen.</p><button id="resumeBtn" class="secondary">Training fortsetzen</button> <button id="discardBtn" class="tertiary">Neue Einheit beginnen</button>`;$('resumeBtn').onclick=()=>{currentSession=d.session;started=currentSession.startedAt;build(true);};$('discardBtn').onclick=()=>{if(confirm('Die gespeicherte Zwischeneinheit wirklich verwerfen?')){localStorage.removeItem(DRAFT_KEY);draft=null;$('resumeBox').classList.add('hidden')}}}
 $('mainNav').addEventListener('click',e=>{const button=e.target.closest('[data-app-tab]');if(button)showAppView(button.dataset.appTab);});
@@ -848,22 +878,52 @@ $('welcome').addEventListener('click',e=>{const b=e.target.closest('[data-unlock
 $('start').onclick=()=>{if(!allowedDays.includes(today.getDay())){alert('Reguläres Training ist nur Montag, Mittwoch, Freitag und Sonntag möglich. Nutze für weitere Einheiten „Zusätzliches Training!“.');return}beginSession('independent')};$('startPractice').onclick=()=>beginSession('practice');
 $('lesson').addEventListener('click',e=>{const check=e.target.closest('[data-check-section]');if(check){evaluateSection(check.dataset.checkSection);return}if(e.target.closest('[data-help-toggle]')){useHelp(e.target.closest('[data-help-toggle]'));return}if(e.target.id==='listenAgain'){speak();return}const audioButton=e.target.closest('[data-repeat-vocab]');if(audioButton){repeatVocabularyAudio(Number(audioButton.dataset.repeatVocab));return}if(e.target.id==='finish'){finishSession();return}});
 $('lesson').addEventListener('input',saveDraft);$('lesson').addEventListener('change',e=>{if(e.target.closest('[data-section="Reading"]')&&!currentSession.readingStartedAt)currentSession.readingStartedAt=Date.now();saveDraft()});window.addEventListener('beforeunload',saveDraft);
-$('pdf').onclick=()=>{const reportDate=$('report').dataset.reportDate||dateKey;document.title='Englischtraining_'+reportDate;window.print()};$('copyEmailBody').onclick=async()=>{const field=$('emailFallbackBody');try{if(!navigator.clipboard?.writeText)throw new Error('Clipboard API nicht verfügbar');await navigator.clipboard.writeText(field.value);alert('Der vollständige E-Mail-Text wurde kopiert.');}catch(e){field.focus();field.select();const ok=document.execCommand?.('copy');alert(ok?'Der vollständige E-Mail-Text wurde kopiert.':'Bitte den markierten Text manuell kopieren.');}};
-function copyPreparedEmailText(text){const field=$('emailFallbackBody');if(!field)return false;field.value=text;field.focus();field.select();let copied=false;try{copied=document.execCommand('copy');}catch(e){}if(!copied&&navigator.clipboard?.writeText){navigator.clipboard.writeText(text).then(()=>{field.setSelectionRange(0,0);}).catch(()=>{field.focus();field.select();});}return copied;}
-function prepareEmailDraft(recipient,subject,body,pdfFilename,reportId){const mailtoBase='mailto:'+recipient+'?subject='+encodeURIComponent(subject);const fullUrl=mailtoBase+'&body='+encodeURIComponent(body);const fallback=$('emailFallback');const link=$('openMailDraft');const field=$('emailFallbackBody');const maxMailtoLength=7000;if(fullUrl.length<=maxMailtoLength){fallback.classList.add('hidden');window.location.href=fullUrl;return;}const shortBody='Hallo,\n\nanbei ist der PDF-Bericht zur Englisch-Trainingseinheit vom '+(subject.split(' ').slice(-1)[0]||'')+'.\n\nDateiname: '+pdfFilename+'\nREPORT_ID='+(reportId||'')+'\n\nFalls die automatische JSON-Übertragung noch nicht bestätigt ist, bitte den vollständigen vorbereiteten Berichtstext aus der Zwischenablage einfügen.\n\nViele Grüße';const shortUrl=mailtoBase+'&body='+encodeURIComponent(shortBody);field.value=body;fallback.classList.remove('hidden');link.href=shortUrl;link.onclick=(event)=>{event.preventDefault();window.location.href=shortUrl;};const copied=copyPreparedEmailText(body);window.location.href=shortUrl;if(!copied)field.focus();}
-$('copyEmailBody').onclick=()=>copyPreparedEmailText($('emailFallbackBody').value);$('emailReport').onclick=()=>{
+$('pdf').onclick=()=>{const reportDate=$('report').dataset.reportDate||dateKey;document.title='Englischtraining_'+reportDate;window.print()};
+function areaEmailLine(report,title){
+ const result=report.answers?.[title];if(!result)return title+': nicht dokumentiert';
+ const items=Array.isArray(result.items)?result.items:[],checked=items.filter(item=>item.correct).length,total=items.length;
+ if(result.open)return title+': Selbstkontrolle '+checked+'/'+total+' (Text wird gesondert ausgewertet)';
+ const finalCorrect=Number.isFinite(result.finalCorrect)?result.finalCorrect:checked;
+ const finalTotal=Number.isFinite(result.finalTotal)?result.finalTotal:total;
+ const percent=finalTotal?Math.round(finalCorrect/finalTotal*100):0;
+ const firstCorrect=report.areaStats?.[title]?.firstUnassistedCorrect??report.firstResults?.[title]?.correct??0;
+ const firstTotal=report.areaStats?.[title]?.firstTotal??report.firstResults?.[title]?.total??total;
+ return title+': '+finalCorrect+'/'+finalTotal+' ('+percent+' %) · 1. Versuch '+firstCorrect+'/'+firstTotal;
+}
+function buildEmailSummary(report){
+ const session=report.mode==='practice'?'Zusätzliches Training':report.mode==='guided'?'Gemeinsam / mit Unterstützung':'Reguläres Training';
+ return [
+  'Hallo,','',
+  'ich habe mein Englischtraining abgeschlossen.','',
+  'TRAININGSÜBERSICHT','Datum: '+report.date,'Trainingsart: '+session,'Dauer: '+report.minutes+' Minuten',
+  'Abgeschlossene Übungsbereiche: '+report.completed+' von 7','',
+  'ERGEBNISSE DER EINZELNEN BEREICHE',
+  ...['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'].map(title=>areaEmailLine(report,title)),
+  '','GESAMTERGEBNIS',
+  'Erster Versuch ohne Hinweise: '+report.firstScore+'/'+report.firstTotal+' ('+report.firstPercent+' %)',
+  'Endstand: '+report.finalScore+'/'+report.finalTotal+' ('+report.finalPercent+' %)',
+  'Hinweise verwendet: '+report.hints,'Überprüfungen insgesamt: '+report.attemptCount,
+  'Freigegebene Schulbuchseiten: '+(report.unlockedSchoolPages||[]).join(', '),
+  'Vokabelseiten in dieser Einheit: '+((report.vocabularyPages||[]).join(', ')||'–'),
+  '','JSON-STATUS','Der vollständige JSON-Bericht wurde automatisch übertragen und vom Server bestätigt. Ein JSON-Anhang ist nicht erforderlich. Bitte füge weiterhin den PDF-Bericht bei, damit die bestehende PDF-Textauslesung die Begleitmail erstellt.','REPORT_ID='+report.reportId,'SCHEMA_VERSION='+REPORT_SCHEMA_VERSION,'','Viele Grüße'
+ ].join('\n');
+}
+$('emailReport').onclick=()=>{
  const reportDate=$('report').dataset.reportDate||dateKey;
  const report=getHistory().find(x=>x.reportId===$('report').dataset.reportId)||getHistory().slice(-1)[0]||null;
- const recipient='schlegel21gpt@gmail.com';
+ if(!report||!report.reportId){alert('Der Trainingsbericht konnte nicht gefunden werden. Bitte lade die Seite nicht neu, bevor du den Bericht gesichert hast.');return;}
+ if(report.reportTransfer?.status!=='uploaded'){
+  alert('Die automatische JSON-Übertragung ist noch nicht vom Server bestätigt. Bitte warte auf die Bestätigung; ein E-Mail-Entwurf wird bis dahin nicht geöffnet.');
+  flushPendingReports();
+  scheduleReportRetry();
+  return;
+ }
+ const body=buildEmailSummary(report),recipient='schlegel21gpt@gmail.com';
  const subject='Englischtraining – Bericht '+reportDate;
- const payload={source:REPORT_SOURCE,testMode:REPORT_TEST_MODE,version:REPORT_VERSION,reportId:report?.reportId||'',report};
- const pdfFilename='Englischtraining_'+reportDate+'.pdf';
- const jsonAlreadyTransferred=report?.reportTransfer?.status==='uploaded';
- const body=jsonAlreadyTransferred
-  ?'Hallo,\n\nanbei ist der PDF-Bericht zur Englisch-Trainingseinheit vom '+reportDate+'.\n\nREPORT_ID='+report.reportId+'\nDer strukturierte JSON-Bericht wurde bereits automatisch übertragen.\n\nViele Grüße'
-  :'Hallo,\n\nanbei ist der PDF-Bericht zur Englisch-Trainingseinheit vom '+reportDate+'.\n\nDateiname: '+pdfFilename+'\nREPORT_ID='+ (report?.reportId||'') +'\n\nBerichtsdaten zur automatisierten Prüfung (JSON):\n'+JSON.stringify(payload)+'\n\nViele Grüße';
- prepareEmailDraft(recipient,subject,body,pdfFilename,report?.reportId||'');
-};$('home').onclick=()=>{renderHistory();showAppView('home');};
+ const mailto='mailto:'+recipient+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+ window.location.href=mailto;
+};
+$('home').onclick=()=>{renderHistory();showAppView('home');};
 $('csv').onclick=()=>{const h=getHistory(),names=['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'];const base=['Date','Session mode','First try correct without hints','First try total','First try %','Final correct','Final total','Final %','Hints used','Checks used','Duration minutes'];const areaHeaders=names.flatMap(n=>[`${n} first try %`,`${n} final correct`,`${n} final total`,`${n} attempts`,`${n} hints`]);const rows=[base.concat(areaHeaders),...h.map(x=>{const main=[x.date,x.mode||'legacy',x.firstScore??'',x.firstTotal??'',x.firstPercent??'',x.finalScore??x.score??'',x.finalTotal??x.total??'',x.finalPercent??x.percent??'',x.hints??'',x.attemptCount??'',x.minutes??''];const detail=names.flatMap(n=>{const a=x.areaStats?.[n];return [a?.firstAccuracy??'',a?.finalCorrect??'',a?.finalTotal??'',a?.attempts??'',a?.hints??'']});return main.concat(detail)})];const escCsv=v=>'\"'+String(v??'').replace(/\"/g,'\"\"')+'\"';const blob=new Blob(['\ufeff'+rows.map(r=>r.map(escCsv).join(';')).join('\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Englischtraining_Verlauf.csv';a.click();URL.revokeObjectURL(a.href)};
 function init(){const hist=getHistory();$('availability').textContent=allowedDays.includes(today.getDay())?`Heute ist Trainingstag. ${WORDS.length} Vokabeleinträge sind vorhanden. Freigegebene Schulbuchseiten: ${getUnlockedSchoolPages().join(', ')}.`:'Die regulären Trainingstage sind Montag, Mittwoch, Freitag und Sonntag.';$('start').disabled=!allowedDays.includes(today.getDay());renderSchoolPageChoices();renderVocabularyLibrary();renderVoiceSettings();tryRestore();renderHistory();showAppView('home');flushPendingReports()}
 init();
