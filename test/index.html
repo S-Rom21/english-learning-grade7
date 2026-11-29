@@ -924,7 +924,7 @@ function buildEmailSummary(report,jsonFilename){
   'Freigegebene Schulbuchseiten: '+(report.unlockedSchoolPages||[]).join(', '),
   'Vokabelseiten in dieser Einheit: '+((report.vocabularyPages||[]).join(', ')||'–'),
   '','ANHANG',jsonFilename,'','REPORT_ID='+report.reportId,'SCHEMA_VERSION='+REPORT_SCHEMA_VERSION,'','Viele Grüße'
- ].join('\\n');
+ ].join('\n');
 }
 $('downloadJsonAgain').onclick=()=>{if(lastPreparedJsonText)downloadJsonFile(lastPreparedJsonText,lastPreparedJsonFilename);};
 $('emailReport').onclick=()=>{
