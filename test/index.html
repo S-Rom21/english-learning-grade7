@@ -75,7 +75,7 @@
 </section>
 <section class="card hidden" id="progressCard" data-app-view="progress"><h2>Mein Lernfortschritt</h2><div id="progressDashboard" class="muted">Noch keine eigenständigen Trainingseinheiten gespeichert.</div></section>
 <div id="lesson" class="hidden"></div>
-<section id="report" class="card hidden"><div class="tag">TEST REPORT · Version 4.0</div><h2>Dein Tagesbericht</h2><div class="notice warning"><b>TESTBERICHT</b> · Dieser Bericht stammt aus der Testinstanz und darf nicht in den persönlichen Lernfortschritt übernommen werden.</div><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der JSON-Bericht wird automatisch an den Server übertragen. Die E-Mail enthält nur die lesbare Ergebnisübersicht und die Berichtskennung; ein Anhang ist nicht erforderlich. Der PDF-Export bleibt optional zum Archivieren oder Ausdrucken.</p></section>
+<section id="report" class="card hidden"><div class="tag">TEST REPORT · Version 4.0</div><h2>Dein Tagesbericht</h2><div class="notice warning"><b>TESTBERICHT</b> · Dieser Bericht stammt aus der Testinstanz und darf nicht in den persönlichen Lernfortschritt übernommen werden.</div><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der JSON-Bericht wird automatisch an den Server übertragen. Ein JSON-Anhang ist nicht erforderlich. Bitte füge weiterhin den PDF-Bericht bei: Die bestehende E-Mail-Verarbeitung nutzt ihn noch als Auslöser für die [PDF-EXTRACTED]-Begleitmail. Die JSON-Daten bleiben die Grundlage der Auswertung.</p></section>
 <section class="card hidden" id="historyCard" data-app-view="progress"><h2>Dein Lernverlauf</h2><p class="muted">Die Daten bleiben in diesem Browser auf diesem Tablet. Beim Löschen der Browserdaten kann der Verlauf verloren gehen.</p><div id="history">Noch keine abgeschlossenen Einheiten.</div><div class="actions"><button id="csv" class="secondary">Verlauf für Excel exportieren</button></div></section>
 <section class="card hidden" id="settingsCard" data-app-view="settings">
   <div class="tag">EINSTELLUNGEN</div>
@@ -185,7 +185,7 @@ async function flushPendingReports(){
     }
     savePendingReports(getPendingReports().filter(x=>x.reportId!==payload.reportId));
     updateStoredReportTransfer(payload.reportId,{status:'uploaded',uploadedAt:new Date().toISOString()});
-    setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und bestätigt. Die E-Mail enthält nur die Ergebnisübersicht; ein Anhang ist nicht erforderlich.');
+    setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und bestätigt. Ein JSON-Anhang ist nicht erforderlich; bitte weiterhin den PDF-Bericht zur E-Mail hinzufügen.');
    }catch(error){
     const reason=String(error?.message||error||'unbekannter Fehler').slice(0,220);
     setReportTransferStatus(payload.reportId,'pending','JSON-Übertragung nicht bestätigt ('+reason+'). Bericht bleibt lokal gespeichert; automatischer Wiederholungsversuch folgt.');
@@ -915,7 +915,7 @@ function buildEmailSummary(report){
   'Hinweise verwendet: '+report.hints,'Überprüfungen insgesamt: '+report.attemptCount,
   'Freigegebene Schulbuchseiten: '+(report.unlockedSchoolPages||[]).join(', '),
   'Vokabelseiten in dieser Einheit: '+((report.vocabularyPages||[]).join(', ')||'–'),
-  '','JSON-STATUS','Der vollständige JSON-Bericht wurde bereits automatisch übertragen. Ein Dateianhang ist nicht erforderlich.','REPORT_ID='+report.reportId,'SCHEMA_VERSION='+REPORT_SCHEMA_VERSION,'','Viele Grüße'
+  '','JSON-STATUS','Der vollständige JSON-Bericht wurde bereits automatisch übertragen. Ein erneuter JSON-Anhang ist nicht erforderlich. Bitte füge weiterhin den PDF-Bericht bei, damit die bestehende E-Mail-Verarbeitung die Begleitmail erstellt.','REPORT_ID='+report.reportId,'SCHEMA_VERSION='+REPORT_SCHEMA_VERSION,'','Viele Grüße'
  ].join('\n');
 }
 $('emailReport').onclick=()=>{
