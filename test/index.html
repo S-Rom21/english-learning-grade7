@@ -75,7 +75,7 @@
 </section>
 <section class="card hidden" id="progressCard" data-app-view="progress"><h2>Mein Lernfortschritt</h2><div id="progressDashboard" class="muted">Noch keine eigenständigen Trainingseinheiten gespeichert.</div></section>
 <div id="lesson" class="hidden"></div>
-<section id="report" class="card hidden"><div class="tag">TEST REPORT · Version 4.0</div><h2>Dein Tagesbericht</h2><div class="notice warning"><b>TESTBERICHT</b> · Dieser Bericht stammt aus der Testinstanz und darf nicht in den persönlichen Lernfortschritt übernommen werden.</div><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail + JSON vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der PDF-Export bleibt optional. Für die Auswertung wird die JSON-Datei benötigt. „E-Mail + JSON vorbereiten“ lädt die Datei herunter und öffnet einen E-Mail-Entwurf. Bitte hänge die heruntergeladene JSON-Datei an; ein PDF ist nicht erforderlich.</p><div id="emailFallback" class="notice hidden" aria-live="polite"><b>JSON-Datei vorbereitet</b><p>Die JSON-Datei wurde heruntergeladen und der E-Mail-Entwurf ist geöffnet. Bitte füge die Datei aus dem Download-Ordner als Anhang hinzu und sende die E-Mail.</p><p><button type="button" id="downloadJsonAgain" class="secondary">JSON-Datei erneut herunterladen</button></p></div></section>
+<section id="report" class="card hidden"><div class="tag">TEST REPORT · Version 4.0</div><h2>Dein Tagesbericht</h2><div class="notice warning"><b>TESTBERICHT</b> · Dieser Bericht stammt aus der Testinstanz und darf nicht in den persönlichen Lernfortschritt übernommen werden.</div><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der JSON-Bericht wird automatisch an den Server übertragen. Die E-Mail enthält nur die lesbare Ergebnisübersicht und die Berichtskennung; ein Anhang ist nicht erforderlich. Der PDF-Export bleibt optional zum Archivieren oder Ausdrucken.</p></section>
 <section class="card hidden" id="historyCard" data-app-view="progress"><h2>Dein Lernverlauf</h2><p class="muted">Die Daten bleiben in diesem Browser auf diesem Tablet. Beim Löschen der Browserdaten kann der Verlauf verloren gehen.</p><div id="history">Noch keine abgeschlossenen Einheiten.</div><div class="actions"><button id="csv" class="secondary">Verlauf für Excel exportieren</button></div></section>
 <section class="card hidden" id="settingsCard" data-app-view="settings">
   <div class="tag">EINSTELLUNGEN</div>
@@ -185,7 +185,7 @@ async function flushPendingReports(){
     }
     savePendingReports(getPendingReports().filter(x=>x.reportId!==payload.reportId));
     updateStoredReportTransfer(payload.reportId,{status:'uploaded',uploadedAt:new Date().toISOString()});
-    setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und bestätigt. Für die E-Mail muss nur noch die PDF-Datei angehängt werden.');
+    setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und bestätigt. Die E-Mail enthält nur die Ergebnisübersicht; ein Anhang ist nicht erforderlich.');
    }catch(error){
     const reason=String(error?.message||error||'unbekannter Fehler').slice(0,220);
     setReportTransferStatus(payload.reportId,'pending','JSON-Übertragung nicht bestätigt ('+reason+'). Bericht bleibt lokal gespeichert; automatischer Wiederholungsversuch folgt.');
@@ -889,14 +889,6 @@ $('start').onclick=()=>{if(!allowedDays.includes(today.getDay())){alert('Regulä
 $('lesson').addEventListener('click',e=>{const check=e.target.closest('[data-check-section]');if(check){evaluateSection(check.dataset.checkSection);return}if(e.target.closest('[data-help-toggle]')){useHelp(e.target.closest('[data-help-toggle]'));return}if(e.target.id==='listenAgain'){speak();return}const audioButton=e.target.closest('[data-repeat-vocab]');if(audioButton){repeatVocabularyAudio(Number(audioButton.dataset.repeatVocab));return}if(e.target.id==='finish'){finishSession();return}});
 $('lesson').addEventListener('input',saveDraft);$('lesson').addEventListener('change',e=>{if(e.target.closest('[data-section="Reading"]')&&!currentSession.readingStartedAt)currentSession.readingStartedAt=Date.now();saveDraft()});window.addEventListener('beforeunload',saveDraft);
 $('pdf').onclick=()=>{const reportDate=$('report').dataset.reportDate||dateKey;document.title='TEST_Englischtraining_'+reportDate;window.print()};
-let lastPreparedJsonText='',lastPreparedJsonFilename='';
-function downloadJsonFile(jsonText,filename){
- const blob=new Blob([jsonText],{type:'application/json;charset=utf-8'});
- const url=URL.createObjectURL(blob);
- const anchor=document.createElement('a');anchor.href=url;anchor.download=filename;
- document.body.appendChild(anchor);anchor.click();anchor.remove();
- window.setTimeout(()=>URL.revokeObjectURL(url),60000);
-}
 function areaEmailLine(report,title){
  const result=report.answers?.[title];if(!result)return title+': nicht dokumentiert';
  const items=Array.isArray(result.items)?result.items:[],checked=items.filter(item=>item.correct).length,total=items.length;
@@ -908,7 +900,7 @@ function areaEmailLine(report,title){
  const firstTotal=report.areaStats?.[title]?.firstTotal??report.firstResults?.[title]?.total??total;
  return title+': '+finalCorrect+'/'+finalTotal+' ('+percent+' %) · 1. Versuch '+firstCorrect+'/'+firstTotal;
 }
-function buildEmailSummary(report,jsonFilename){
+function buildEmailSummary(report){
  const session=report.mode==='practice'?'Zusätzliches Training':report.mode==='guided'?'Gemeinsam / mit Unterstützung':'Reguläres Training';
  return [
   'Hallo,','',
@@ -923,22 +915,22 @@ function buildEmailSummary(report,jsonFilename){
   'Hinweise verwendet: '+report.hints,'Überprüfungen insgesamt: '+report.attemptCount,
   'Freigegebene Schulbuchseiten: '+(report.unlockedSchoolPages||[]).join(', '),
   'Vokabelseiten in dieser Einheit: '+((report.vocabularyPages||[]).join(', ')||'–'),
-  '','ANHANG',jsonFilename,'','REPORT_ID='+report.reportId,'SCHEMA_VERSION='+REPORT_SCHEMA_VERSION,'','Viele Grüße'
+  '','JSON-STATUS','Der vollständige JSON-Bericht wurde bereits automatisch übertragen. Ein Dateianhang ist nicht erforderlich.','REPORT_ID='+report.reportId,'SCHEMA_VERSION='+REPORT_SCHEMA_VERSION,'','Viele Grüße'
  ].join('\n');
 }
-$('downloadJsonAgain').onclick=()=>{if(lastPreparedJsonText)downloadJsonFile(lastPreparedJsonText,lastPreparedJsonFilename);};
 $('emailReport').onclick=()=>{
  const reportDate=$('report').dataset.reportDate||dateKey;
  const report=getHistory().find(x=>x.reportId===$('report').dataset.reportId)||getHistory().slice(-1)[0]||null;
  if(!report||!report.reportId){alert('Der Trainingsbericht konnte nicht gefunden werden. Bitte lade die Seite nicht neu, bevor du den Bericht gesichert hast.');return;}
- const payload=createReportPayload(report),jsonFilename='TEST_Englischtraining_'+reportDate+'.json';
- lastPreparedJsonText=JSON.stringify(payload,null,2);lastPreparedJsonFilename=jsonFilename;
- const body=buildEmailSummary(report,jsonFilename),recipient='schlegel21gpt@gmail.com';
+ if(report.reportTransfer?.status!=='uploaded'){
+  alert('Die automatische JSON-Übertragung ist noch nicht bestätigt. Bitte warte, bis der Status „automatisch übertragen und bestätigt“ angezeigt wird.');
+  flushPendingReports();
+  return;
+ }
+ const body=buildEmailSummary(report),recipient='schlegel21gpt@gmail.com';
  const subject='[TEST] Englischtraining – Bericht '+reportDate;
  const mailto='mailto:'+recipient+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
- $('emailFallback').classList.remove('hidden');
- downloadJsonFile(lastPreparedJsonText,jsonFilename);
- window.setTimeout(()=>{window.location.href=mailto;},250);
+ window.location.href=mailto;
 };$('home').onclick=()=>{renderHistory();showAppView('home');};
 $('csv').onclick=()=>{const h=getHistory(),names=['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'];const base=['Date','Session mode','First try correct without hints','First try total','First try %','Final correct','Final total','Final %','Hints used','Checks used','Duration minutes'];const areaHeaders=names.flatMap(n=>[`${n} first try %`,`${n} final correct`,`${n} final total`,`${n} attempts`,`${n} hints`]);const rows=[base.concat(areaHeaders),...h.map(x=>{const main=[x.date,x.mode||'legacy',x.firstScore??'',x.firstTotal??'',x.firstPercent??'',x.finalScore??x.score??'',x.finalTotal??x.total??'',x.finalPercent??x.percent??'',x.hints??'',x.attemptCount??'',x.minutes??''];const detail=names.flatMap(n=>{const a=x.areaStats?.[n];return [a?.firstAccuracy??'',a?.finalCorrect??'',a?.finalTotal??'',a?.attempts??'',a?.hints??'']});return main.concat(detail)})];const escCsv=v=>'\"'+String(v??'').replace(/\"/g,'\"\"')+'\"';const blob=new Blob(['\ufeff'+rows.map(r=>r.map(escCsv).join(';')).join('\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='TEST_Englischtraining_Verlauf.csv';a.click();URL.revokeObjectURL(a.href)};
 function init(){const hist=getHistory();$('availability').textContent=allowedDays.includes(today.getDay())?`Heute ist regulärer Trainingstag. ${WORDS.length} Vokabeleinträge sind vorhanden. Freigegebene Schulbuchseiten: ${getUnlockedSchoolPages().join(', ')}.`:`Heute ist kein regulärer Trainingstag. Reguläres Training: Montag, Mittwoch, Freitag und Sonntag. Zusätzliches Training ist jederzeit möglich.`;$('start').disabled=!allowedDays.includes(today.getDay());renderSchoolPageChoices();renderVocabularyLibrary();renderVoiceSettings();tryRestore();renderHistory();showAppView('home');flushPendingReports()}
