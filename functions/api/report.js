@@ -1,7 +1,9 @@
 const ACCESS_TEAM = "https://family-learning-hub.cloudflareaccess.com";
+// Production Access applications for the exact production hostname and
+// wildcard preview deployments. Keep audience validation enabled.
 const ALLOWED_AUDS = new Set([
-  "97580523922a7fae49d08f0b72c32cf7700330da8115ae1d4e80ef2a73e7865a",
-  "dd5921a0a1aeff49144d1e3856b446a58a41343314ae2151f6774d0b2a604557"
+  "981317b29d45cc496e5016be123e1b523a348a14c6af95e59af53e942c725d32",
+  "7a23fe630354d900c004b440415666ac35838cdbd340124a7c228eda8a5c3501"
 ]);
 const MAX_BODY_BYTES = 300_000;
 
