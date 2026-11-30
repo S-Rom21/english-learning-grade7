@@ -155,7 +155,12 @@ async function flushPendingReports(){
   for(const payload of pending){
    setReportTransferStatus(payload.reportId,'pending','Der JSON-Bericht wird automatisch übertragen …');
    try{
-    const response=await fetch('/api/report',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    const uploadController=new AbortController();
+    const uploadTimer=window.setTimeout(()=>uploadController.abort(),20000);
+    let response;
+    try{
+     response=await fetch('/api/report',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:uploadController.signal});
+    }finally{window.clearTimeout(uploadTimer);}
     const result=await response.json().catch(()=>null);
     if(!response.ok||!result?.ok||result.reportId!==payload.reportId){
      if(response.status===503||result?.error==='report_ingest_not_configured'){
@@ -176,8 +181,8 @@ async function flushPendingReports(){
     updateStoredReportTransfer(payload.reportId,{status:'uploaded',uploadedAt:new Date().toISOString()});
     setReportTransferStatus(payload.reportId,'uploaded','Der JSON-Bericht wurde automatisch übertragen und vom Server bestätigt. Ein JSON-Anhang ist nicht erforderlich; bitte weiterhin den PDF-Bericht zur E-Mail hinzufügen.');
    }catch(error){
-    const reason=String(error?.message||error||'unbekannter Fehler').slice(0,220);
-    setReportTransferStatus(payload.reportId,'pending','JSON-Übertragung nicht bestätigt ('+reason+'). Bericht bleibt lokal gespeichert; automatischer Wiederholungsversuch folgt.');
+    const reason=error?.name==='AbortError'?'Zeitüberschreitung nach 20 Sekunden':String(error?.message||error||'unbekannter Fehler').slice(0,180);
+    setReportTransferStatus(payload.reportId,'pending','JSON-Übertragung nicht bestätigt ('+reason+'). Der Bericht bleibt lokal gespeichert; neuer Versuch in 30 Sekunden.');
     scheduleReportRetry();
     break;
    }
