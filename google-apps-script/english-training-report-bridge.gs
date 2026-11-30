@@ -54,7 +54,7 @@ function setupEnglishTrainingReportIngest() {
  */
 function doPost(e) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(20000)) return jsonOutput_({ ok: false, error: 'busy' });
+  if (!lock.tryLock(5000)) return jsonOutput_({ ok: false, error: 'busy' });
 
   try {
     const raw = e && e.postData && e.postData.contents;
@@ -190,7 +190,9 @@ function installPdfBridge() {
 }
 
 function processEnglishTrainingPdfs() {
-  const lock = LockService.getScriptLock();
+  // Use a separate lock class from doPost(). The PDF worker performs long Gmail
+  // and Drive operations; it must not block the short JSON-ingestion critical section.
+  const lock = LockService.getUserLock();
   if (!lock.tryLock(20000)) return;
 
   try {
