@@ -21,6 +21,8 @@ The Apps Script source is in `google-apps-script/english-training-report-bridge.
 1. Open the **existing English Training PDF bridge Apps Script project**.
 2. Replace the old PDF bridge source file with the complete source from `english-training-report-bridge.gs`. Do not add a second copy alongside the old bridge, because the trigger and handler names are intentionally retained.
 3. Keep the existing advanced Drive API service enabled (symbol `Drive`). It is still required for PDF-to-Google-Docs text extraction.
+
+**Important lock separation in the current bridge revision:** `doPost` uses the short global script lock (5 seconds) only while storing the JSON. `processEnglishTrainingPdfs` uses a separate user lock because PDF conversion and Gmail processing can take much longer. Deploy this revised source to the existing Web App so the PDF worker cannot block JSON ingestion.
 4. In the Apps Script editor, select and run `setupEnglishTrainingReportIngest` once. Approve the Google Drive permission request. The function creates (or reuses) the private Drive folder `English Training Reports` and stores a random shared secret in Script Properties.
 5. Open the execution log and copy the value after `REPORT_INGEST_TOKEN=`. Keep it private.
 6. Deploy > New deployment > **Web app**:
