@@ -669,10 +669,13 @@ function reviewSentences(value){return String(value||'').trim().split(/(?<=[.!?]
 function reviewItem(id,label,ok,feedback){return {id,label,correct:!!ok,expected:feedback,answer:ok?'Kriterium erfüllt':'Bitte überarbeiten',feedback};}
 function reviewSpelling(value){const t=reviewNorm(value);return COMMON_SPELLING_ERRORS.filter(x=>reviewHas(t,[x[0]])).map(x=>x[0]+' → '+x[1]);}
 function reviewPast(value){
- const t=reviewNorm(value),errors=COMMON_PAST_ERRORS.filter(x=>reviewHas(t,[x[0]])).map(x=>x[0]+' → '+x[1]);
+ const t=reviewNorm(value),sentences=reviewSentences(value);
+ const errors=COMMON_PAST_ERRORS.filter(x=>reviewHas(t,[x[0]])).map(x=>x[0]+' → '+x[1]);
  ['play','go','sleep','eat','see','help','visit','watch','have','do','make','take','meet','write','come','get','buy','drink','run','swim','study','walk','talk','dance','ride'].forEach(v=>{const m=String(value||'').match(new RegExp('\\b(i|you|he|she|it|we|they)\\s+'+v+'\\b','i'));if(m)errors.push(m[0]+' → Simple Past erforderlich');});
- const past=/\b(was|were|had|did|went|made|took|gave|saw|ate|drank|slept|wrote|read|bought|brought|caught|thought|taught|met|came|ran|swam|drove|sang|spoke|got|left|found|felt|told|said|began|sat|stood|heard|won|lost|built|chose|wore|broke|flew|grew|knew|paid|sent|spent|held|kept|cut|put|shut|set|hit|let|hurt|[a-z]+ed|[a-z]+ied)\b/i.test(t);
- return {ok:errors.length===0&&past,errors,past};
+ const pastPattern=/\b(was|were|had|did|went|made|took|gave|saw|ate|drank|slept|wrote|read|bought|brought|caught|thought|taught|met|came|ran|swam|drove|sang|spoke|got|left|found|felt|told|said|began|sat|stood|heard|won|lost|built|chose|wore|broke|flew|grew|knew|paid|sent|spent|held|kept|cut|put|shut|set|hit|let|hurt|[a-z]+ed|[a-z]+ied)\b/i;
+ const missing=sentences.filter(sentence=>!pastPattern.test(reviewNorm(sentence))||COMMON_PAST_ERRORS.some(x=>reviewHas(sentence,[x[0]])));
+ if(missing.length)errors.push('Keine eindeutige Simple-Past-Form in: '+missing.join(' | '));
+ return {ok:errors.length===0&&sentences.length>=2,errors,past:missing.length===0};
 }
 function assessWritingText(value,variant){
  const text=String(value||'').trim(),sentences=reviewSentences(text),spelling=reviewSpelling(text),past=reviewPast(text);
@@ -689,7 +692,7 @@ function assessWritingText(value,variant){
  ];
  const profile=profiles[Math.max(0,Math.min(profiles.length-1,Number(variant)||0))];
  return [
-  reviewItem('writing-sentences','Mindestens zwei vollständige Sätze',sentences.length>=2,'Erkannt: '+sentences.length+' Satz/Sätze. Schreibe mindestens zwei vollständige Sätze.'),
+  reviewItem('writing-sentences','2–3 Sätze',sentences.length>=2&&sentences.length<=3,'Erkannt: '+sentences.length+' Satz/Sätze. Schreibe zwei bis drei Sätze.'),
   reviewItem('writing-past','Simple Past',past.ok,'Erkannte Verbfehler: '+(past.errors.join('; ')||'keine erkannten Fehler')+'. In jedem Satz wird eine Vergangenheitsform erwartet.'),
   reviewItem('writing-topic','Aufgabenbezug',reviewHas(text,profile.topic),'Die Antwort soll erkennbar zum Thema der Schreibaufgabe passen.'),
   reviewItem('writing-details','Geforderte Zusatzinformationen',!!profile.details(text),'Beantworte auch die Zusatzfrage der Aufgabenstellung.'),
@@ -706,9 +709,9 @@ function assessViewingText(value,scene){
  const stated=countMatch?(Number.isFinite(Number(countMatch[1]))?Number(countMatch[1]):words[countMatch[1].toLowerCase()]):null,countOk=rules.people==null||stated==null||stated===rules.people;
  const spelling=reviewSpelling(text),format=sentences.length>0&&sentences.every(s=>/^[A-Z]/.test(s))&&sentences.every(s=>/[.!?]$/.test(s));
  return [
-  reviewItem('viewing-sentences','Mindestens drei vollständige Sätze',sentences.length>=3,'Erkannt: '+sentences.length+' Satz/Sätze. Beschreibe das Bild in mindestens drei Sätzen.'),
+  reviewItem('viewing-sentences','Mindestens drei Sätze',sentences.length>=3,'Erkannt: '+sentences.length+' Satz/Sätze. Beschreibe das Bild in mindestens drei Sätzen.'),
   reviewItem('viewing-continuous','Present Continuous',present,'Verwende mindestens einmal am/is/are + Verb-ing, zum Beispiel „are sitting“.'),
-  reviewItem('viewing-people','Personen im Bild',person,'Beschreibe die Menschen im Bild.'),
+  reviewItem('viewing-people','Personen im Bild erwähnt',person,'Beschreibe die Menschen im Bild.'),
   reviewItem('viewing-key-details','Zentrales Bildelement',required,'Nenne das zentrale Bildelement der Szene.'),
   reviewItem('viewing-details','Mindestens zwei weitere Bilddetails',details,'Ergänze mindestens zwei passende Details aus dem Bild.'),
   reviewItem('viewing-count','Plausible Personenzahl',countOk,stated==null?'Keine konkrete Personenzahl angegeben.':countOk?'Die genannte Personenzahl passt zum Bild.':'Die genannte Personenzahl stimmt nicht mit der abgebildeten Personenzahl überein.'),
