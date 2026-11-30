@@ -108,6 +108,20 @@ function getReviewQueue(){return readJSON('englishTrainingReviewQueue',[])}
 function saveReviewQueue(q){localStorage.setItem('englishTrainingReviewQueue',JSON.stringify(q))}
 function getWeakTopics(){return readJSON('englishTrainingWeakTopics',[])}
 function saveWeakTopics(q){localStorage.setItem('englishTrainingWeakTopics',JSON.stringify(q))}
+function seedRetrospectiveTextReview(){
+ const reportId='99f2283f-ffef-42eb-a897-11ea1c2d250c';
+ const markerKey='englishTrainingRetrospectiveReviewSeeds';
+ const markers=readJSON(markerKey,[]);
+ if(Array.isArray(markers)&&markers.includes(reportId))return false;
+ const report=getHistory().find(x=>x&&x.reportId===reportId&&x.date==='2026-11-30');
+ if(!report||!String(report.openTexts?.writing||'').includes('sleeped')||!String(report.openTexts?.viewing||'').includes('sre'))return false;
+ const queue=getWeakTopics();
+ const entries=[{title:'Writing',misses:1,variant:3,sceneId:null,lastMiss:'2026-11-30',dueDate:'2026-12-02',source:'retrospective_text_review',reportId,reviewFocus:['Simple Past: „sleeped“ → „slept“','Simple Past: „we play“ → „we played“','Zusatzangaben ergänzen: mit wem die Aktivität stattfand und wie sie war']},{title:'Viewing',misses:1,variant:null,sceneId:'lake',lastMiss:'2026-11-30',dueDate:'2026-12-02',source:'retrospective_text_review',reportId,reviewFocus:['Present Continuous: am/is/are + Verb-ing','Das zentrale Bildelement „dog“ nennen','Mindestens zwei Bilddetails nennen: lake, wooden pier, backpacks, sailboat oder hills','Zwei Jugendliche korrekt zählen; den Hund nicht als Person zählen','Schreibweise: „sre“ → „see']}];
+ for(const entry of entries){const idx=queue.findIndex(x=>x.title===entry.title);if(idx>=0){const existing=queue[idx],dueDates=[existing.dueDate,entry.dueDate].filter(Boolean).sort();queue[idx]={...existing,...entry,misses:Math.max(Number(existing.misses)||0,1),dueDate:dueDates[0]};}else queue.push(entry);}
+ saveWeakTopics(queue);
+ localStorage.setItem(markerKey,JSON.stringify([...(Array.isArray(markers)?markers:[]),reportId]));
+ return true;
+}
 let sections=[], currentSession=null, draft=null, sessionIndex=0, started=0, listeningText='';
 const HISTORY_KEY='englishTrainingHistory',DRAFT_KEY='englishTrainingDraft',REPORT_QUEUE_KEY='englishTrainingPendingReports';
 const REPORT_SOURCE="English Training – Grade 7";
@@ -337,6 +351,11 @@ function firstAttemptUnassisted(title,first,itemId){const ids=first?.hintIds||[]
 function isProgressSession(mode){return mode==='independent'||mode==='practice'}
 function independentHistory(){return getHistory().filter(x=>isProgressSession(x.mode)&&x.areaStats)}
 function average(arr){return arr.length?Math.round(arr.reduce((a,b)=>a+b,0)/arr.length):null}
+function renderWeakTopicsNotice(){
+ const topics=getWeakTopics();
+ if(!topics.length)return '';
+ return '<div class="notice warning"><b>Zur Wiederholung vorgemerkt:</b><ul class="feedback-list">'+topics.map(x=>'<li><b>'+esc(x.title)+'</b>'+(Array.isArray(x.reviewFocus)&&x.reviewFocus.length?' – '+esc(x.reviewFocus.join('; ')):'')+'</li>').join('')+'</ul></div>';
+}
 function showAppView(name){
  document.querySelectorAll('[data-app-view]').forEach(el=>el.classList.toggle('hidden',el.dataset.appView!==name));
  document.querySelectorAll('[data-app-tab]').forEach(btn=>{
@@ -391,7 +410,7 @@ function renderVoiceSettings(){
   status.textContent='Keine eindeutig als '+(setting==='female'?'weiblich':'männlich')+' erkennbare englische Stimme gefunden. Verwendet wird die verfügbare Standardstimme: '+(selected?.name||'Browserstandard')+'.';
  }
 }
-function renderDashboard(){const h=independentHistory();if(!h.length){$('progressDashboard').innerHTML='<div class="notice">Bisher gibt es noch keine eigenständig absolvierte Einheit. Gemeinsame Übungseinheiten und der erste Funktionstest werden bewusst nicht als persönlicher Leistungsstand gewertet.</div>';return}const names=['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'];const cards=names.map(n=>{const xs=h.map(x=>x.areaStats[n]).filter(Boolean);const vals=xs.filter(x=>x.firstAccuracy!==null).map(x=>x.firstAccuracy);const v=average(vals);const metricLabel=(n==='Writing'||n==='Viewing')?'Regelbasierte Textprüfung':'Erstversuch';return `<div class="metric"><b>${n}</b><div class="value">${v===null?'–':v+'%'}</div><div class="muted">${metricLabel} · ${vals.length} Einheiten</div><div class="area-progress"><span style="width:${v??0}%"></span></div></div>`}).join('');$('progressDashboard').innerHTML=`<p><b>${h.length}</b> eigenständige Einheiten berücksichtigt. Werte zeigen den Anteil richtiger Antworten beim ersten Versuch, ohne verwendete Hinweise. Writing und Viewing zeigen getrennt den Anteil erfüllter regelbasierter Kriterien.</p>${getWeakTopics().length?`<div class="notice warning"><b>Zur Wiederholung vorgemerkt:</b> ${getWeakTopics().map(x=>esc(x.title)).join(', ')}</div>`:''}<div class="dashboard-grid">${cards}</div>`}
+function renderDashboard(){const h=independentHistory();if(!h.length){$('progressDashboard').innerHTML='<div class="notice">Bisher gibt es noch keine eigenständig absolvierte Einheit. Gemeinsame Übungseinheiten und der erste Funktionstest werden bewusst nicht als persönlicher Leistungsstand gewertet.</div>';return}const names=['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'];const cards=names.map(n=>{const xs=h.map(x=>x.areaStats[n]).filter(Boolean);const vals=xs.filter(x=>x.firstAccuracy!==null).map(x=>x.firstAccuracy);const v=average(vals);const metricLabel=(n==='Writing'||n==='Viewing')?'Regelbasierte Textprüfung':'Erstversuch';return `<div class="metric"><b>${n}</b><div class="value">${v===null?'–':v+'%'}</div><div class="muted">${metricLabel} · ${vals.length} Einheiten</div><div class="area-progress"><span style="width:${v??0}%"></span></div></div>`}).join('');$('progressDashboard').innerHTML=`<p><b>${h.length}</b> eigenständige Einheiten berücksichtigt. Werte zeigen den Anteil richtiger Antworten beim ersten Versuch, ohne verwendete Hinweise. Writing und Viewing zeigen getrennt den Anteil erfüllter regelbasierter Kriterien.</p>${renderWeakTopicsNotice()}<div class="dashboard-grid">${cards}</div>`}
 function renderHistory(){const h=getHistory();$('history').innerHTML=h.length?h.slice().reverse().map(x=>`<div class="history-row"><b>${esc(x.date)}</b> · ${x.mode==='guided'?'Gemeinsam geübt':x.mode==='independent'?'Eigenständig':x.mode==='practice'?'Zusätzliches Üben / Test':'Älterer Eintrag'} · ${x.finalScore??x.score??'–'}/${x.finalTotal??x.total??'–'} final richtig · ${x.minutes??'–'} Min.</div>`).join(''):'Noch keine abgeschlossenen Einheiten.';renderDashboard()}
 function vocabPool(direction='en-de',excludeWords=new Set()){
  const eligible=getEligibleVocabularyWords(),queue=dueItems(getReviewQueue()),reviewWords=[];
@@ -1055,7 +1074,7 @@ $('emailReport').onclick=()=>{
 };
 $('home').onclick=()=>{renderHistory();showAppView('home');};
 $('csv').onclick=()=>{const h=getHistory(),names=['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'];const base=['Date','Session mode','First try correct without hints','First try total','First try %','Final correct','Final total','Final %','Hints used','Checks used','Duration minutes'];const areaHeaders=names.flatMap(n=>[`${n} first try %`,`${n} final correct`,`${n} final total`,`${n} attempts`,`${n} hints`]);const rows=[base.concat(areaHeaders),...h.map(x=>{const main=[x.date,x.mode||'legacy',x.firstScore??'',x.firstTotal??'',x.firstPercent??'',x.finalScore??x.score??'',x.finalTotal??x.total??'',x.finalPercent??x.percent??'',x.hints??'',x.attemptCount??'',x.minutes??''];const detail=names.flatMap(n=>{const a=x.areaStats?.[n];return [a?.firstAccuracy??'',a?.finalCorrect??'',a?.finalTotal??'',a?.attempts??'',a?.hints??'']});return main.concat(detail)})];const escCsv=v=>'\"'+String(v??'').replace(/\"/g,'\"\"')+'\"';const blob=new Blob(['\ufeff'+rows.map(r=>r.map(escCsv).join(';')).join('\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Englischtraining_Verlauf.csv';a.click();URL.revokeObjectURL(a.href)};
-function init(){const hist=getHistory();$('availability').textContent=allowedDays.includes(today.getDay())?`Heute ist Trainingstag. ${WORDS.length} Vokabeleinträge sind vorhanden. Freigegebene Schulbuchseiten: ${getUnlockedSchoolPages().join(', ')}.`:'Die regulären Trainingstage sind Montag, Mittwoch, Freitag und Sonntag.';$('start').disabled=!allowedDays.includes(today.getDay());renderSchoolPageChoices();renderVocabularyLibrary();renderVoiceSettings();tryRestore();renderHistory();showAppView('home');restorePendingReportFromHistory();renderLastReportEmailAction();flushPendingReports()}
+function init(){const hist=getHistory();seedRetrospectiveTextReview();$('availability').textContent=allowedDays.includes(today.getDay())?`Heute ist Trainingstag. ${WORDS.length} Vokabeleinträge sind vorhanden. Freigegebene Schulbuchseiten: ${getUnlockedSchoolPages().join(', ')}.`:'Die regulären Trainingstage sind Montag, Mittwoch, Freitag und Sonntag.';$('start').disabled=!allowedDays.includes(today.getDay());renderSchoolPageChoices();renderVocabularyLibrary();renderVoiceSettings();tryRestore();renderHistory();showAppView('home');restorePendingReportFromHistory();renderLastReportEmailAction();flushPendingReports()}
 init();
 </script>
 </body></html>
