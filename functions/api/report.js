@@ -47,9 +47,17 @@ async function verifyAccessJwt(token) {
   if (!Number.isFinite(claims.exp) || claims.exp <= now) return false;
   if (claims.nbf != null && (!Number.isFinite(claims.nbf) || claims.nbf > now + 60)) return false;
 
-  const jwksResponse = await fetch(ACCESS_TEAM + "/cdn-cgi/access/certs", {
-    headers: { "Accept": "application/json" }
-  });
+  const certController = new AbortController();
+  const certTimer = setTimeout(() => certController.abort(), 8000);
+  let jwksResponse;
+  try {
+    jwksResponse = await fetch(ACCESS_TEAM + "/cdn-cgi/access/certs", {
+      headers: { "Accept": "application/json" },
+      signal: certController.signal
+    });
+  } finally {
+    clearTimeout(certTimer);
+  }
   if (!jwksResponse.ok) return false;
   const jwks = await jwksResponse.json();
   const jwk = (jwks.keys || []).find(key => key.kid === header.kid);
@@ -127,80 +135,84 @@ export async function onRequestPost({ request, env }) {
     return json({ ok: false, error: "report_ingest_not_configured" }, 503);
   }
 
-  const delays = [0, 400, 1200];
-  let lastFailure = {
-    code: "unknown_upstream_failure",
-    status: null,
-    contentType: null,
-    redirected: false
-  };
+  // Keep the request bounded. The browser owns the retry queue and will retry
+  // later, rather than holding the report page open while Apps Script is busy.
+  const controller = new AbortController();
+  const timeoutMs = 12000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  for (let attempt = 0; attempt < delays.length; attempt++) {
-    if (delays[attempt]) {
-      await new Promise(resolve => setTimeout(resolve, delays[attempt]));
-    }
+  try {
+    const upstream = await fetch(env.REPORT_INGEST_URL, {
+      method: "POST",
+      redirect: "follow",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        token: env.REPORT_INGEST_TOKEN,
+        payload
+      })
+    });
 
+    const contentType = upstream.headers.get("Content-Type") || "";
+    const responseText = await upstream.text();
+    let result = null;
     try {
-      const upstream = await fetch(env.REPORT_INGEST_URL, {
-        method: "POST",
-        redirect: "follow",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token: env.REPORT_INGEST_TOKEN,
-          payload
-        })
-      });
-
-      const contentType = upstream.headers.get("Content-Type") || "";
-      const responseText = await upstream.text();
-      let result = null;
-      try {
-        result = JSON.parse(responseText);
-      } catch {
-        // Apps Script ContentService normally returns JSON after a redirect.
-      }
-
-      if (upstream.ok && result?.ok && result.reportId === payload.reportId) {
-        return json({
-          ok: true,
-          reportId: payload.reportId,
-          storedAt: result.storedAt || new Date().toISOString()
-        });
-      }
-
-      lastFailure = {
-        code: typeof result?.error === "string"
-          ? result.error
-          : (result ? "invalid_apps_script_response" : "apps_script_non_json_response"),
-        status: upstream.status,
-        contentType: contentType.slice(0, 80),
-        redirected: upstream.redirected
-      };
-
-      const retryable =
-        upstream.status === 404 ||
-        upstream.status === 429 ||
-        upstream.status >= 500 ||
-        lastFailure.code === "busy" ||
-        (upstream.redirected && !result);
-
-      if (!retryable) break;
-    } catch (error) {
-      lastFailure = {
-        code: "apps_script_network_error",
-        status: null,
-        contentType: null,
-        redirected: false
-      };
+      result = JSON.parse(responseText);
+    } catch {
+      // Apps Script ContentService normally returns JSON after a redirect.
     }
-  }
 
-  return json({
-    ok: false,
-    error: "report_storage_failed",
-    upstreamError: lastFailure.code,
-    upstreamStatus: lastFailure.status,
-    upstreamContentType: lastFailure.contentType,
-    upstreamRedirected: lastFailure.redirected
-  }, 502);
+    if (upstream.ok && result?.ok && result.reportId === payload.reportId) {
+      return json({
+        ok: true,
+        reportId: payload.reportId,
+        storedAt: result.storedAt || new Date().toISOString()
+      });
+    }
+
+    if (result?.error === "busy") {
+      console.warn("English Training report receiver is busy; browser will retry.", {
+        reportId: payload.reportId
+      });
+      return json({
+        ok: false,
+        error: "upstream_busy",
+        retryAfterSeconds: 30
+      }, 503);
+    }
+
+    const upstreamError = typeof result?.error === "string"
+      ? result.error
+      : (result ? "invalid_apps_script_response" : "apps_script_non_json_response");
+
+    console.error("English Training report ingestion failed.", {
+      reportId: payload.reportId,
+      upstreamError,
+      upstreamStatus: upstream.status,
+      upstreamContentType: contentType.slice(0, 80),
+      upstreamRedirected: upstream.redirected
+    });
+
+    return json({
+      ok: false,
+      error: "report_storage_failed",
+      upstreamError,
+      upstreamStatus: upstream.status,
+      upstreamContentType: contentType.slice(0, 80),
+      upstreamRedirected: upstream.redirected
+    }, 502);
+  } catch (error) {
+    const timedOut = error?.name === "AbortError";
+    console.error("English Training report receiver request failed.", {
+      reportId: payload.reportId,
+      reason: timedOut ? "apps_script_timeout" : "apps_script_network_error"
+    });
+    return json({
+      ok: false,
+      error: timedOut ? "apps_script_timeout" : "apps_script_network_error",
+      retryAfterSeconds: 30
+    }, 503);
+  } finally {
+    clearTimeout(timer);
+  }
 }
