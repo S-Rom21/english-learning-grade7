@@ -129,12 +129,19 @@ function createReportPayload(report){
 function getPendingReports(){const q=readJSON(REPORT_QUEUE_KEY,[]);return Array.isArray(q)?q:[]}
 function savePendingReports(q){localStorage.setItem(REPORT_QUEUE_KEY,JSON.stringify(q))}
 function restorePendingReportFromHistory(){
- const queue=getPendingReports();
- const latest=getHistory().slice().reverse().find(item=>item&&item.reportId);
- if(!latest||latest.reportTransfer?.status==='uploaded')return;
- if(queue.some(item=>item.reportId===latest.reportId))return;
- queue.push(createReportPayload(latest));
- savePendingReports(queue);
+ const queue=getPendingReports(),history=getHistory();
+ const latest=history.slice().reverse().find(item=>item&&item.reportId);
+ if(latest&&latest.reportTransfer?.status!=='uploaded'&&!queue.some(item=>item.reportId===latest.reportId)){
+  queue.push(createReportPayload(latest));
+  savePendingReports(queue);
+ }
+ const restoredQueue=getPendingReports();
+ if(restoredQueue.length){
+  setReportTransferStatus(restoredQueue[0].reportId,'pending','Ein ausstehender JSON-Bericht ist lokal gesichert und wird automatisch übertragen …');
+  return;
+ }
+ const confirmed=history.slice().reverse().find(item=>item&&item.reportId&&item.reportTransfer?.status==='uploaded');
+ if(confirmed)setReportTransferStatus(confirmed.reportId,'uploaded','Der JSON-Bericht vom '+confirmed.date+' wurde bereits vom Server bestätigt.');
 }
 function setReportTransferStatus(reportId,state,message){
  const activeId=$('report').dataset.reportId;
