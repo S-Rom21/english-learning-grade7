@@ -60,7 +60,7 @@
   <button type="button" class="tab" data-app-tab="progress">Lernfortschritt</button>
   <button type="button" class="tab" data-app-tab="settings">Einstellungen</button>
 </nav>
-<section class="card" id="welcome" data-app-view="home"><h2>Welcome!</h2><p>Du arbeitest jede Einheit eigenständig. Öffne bei Bedarf das Info-Symbol ⓘ für eine kurze Erklärung oder einen Hinweis. Hinweise werden als Unterstützung dokumentiert.</p><p class="muted" id="availability">Die Lerninhalte werden geladen …</p><div id="homeReportTransferStatus" class="notice hidden no-print" role="status" aria-live="polite"></div>
+<section class="card" id="welcome" data-app-view="home"><h2>Welcome!</h2><p>Du arbeitest jede Einheit eigenständig. Öffne bei Bedarf das Info-Symbol ⓘ für eine kurze Erklärung oder einen Hinweis. Hinweise werden als Unterstützung dokumentiert.</p><p class="muted" id="availability">Die Lerninhalte werden geladen …</p><div id="homeReportTransferStatus" class="notice hidden no-print" role="status" aria-live="polite"></div><div class="actions no-print"><button id="prepareLastReportEmail" type="button" class="secondary hidden">E-Mail für den letzten Bericht vorbereiten</button></div><p id="homeEmailPdfNote" class="muted hidden no-print">Der JSON-Bericht ist bestätigt. Bitte füge im E-Mail-Entwurf den bereits gespeicherten PDF-Bericht als Anhang hinzu.</p>
 <div class="notice">Arbeite alle Aufgaben selbstständig. Nutze die Info-Symbole nur, wenn du Hilfe bei der Aufgabenstellung brauchst.</div>
 <div class="page-panel"><h3>Schulbuchfortschritt</h3><p>Bereits freigeschaltet: <b id="schoolPageCurrent">206–213</b>.</p><p class="muted">Wähle neue Seiten aus, sobald sie in der Schule behandelt wurden. Eine Freigabe gilt dauerhaft und kann nicht zurückgenommen werden.</p><div id="schoolPageChoices" class="page-choices"></div><p class="muted" id="schoolPageStatus"></p></div>
 <div id="resumeBox" class="resume-box hidden"></div><div class="progress"><div id="bar"></div></div><p class="muted" id="count">0 von 7 Bereichen abgeschlossen</p><button id="start" disabled>Reguläres Training starten</button><div class="actions" style="margin-top:10px"><button id="startPractice" type="button" class="secondary">Zusätzliches Training!</button></div><p class="muted">Zusätzliche Einheiten sind jederzeit möglich und werden vollständig wie reguläre Trainings gewertet – einschließlich Lernfortschritt und Fehler-Wiederholung.</p></section>
@@ -143,6 +143,32 @@ function restorePendingReportFromHistory(){
  const confirmed=history.slice().reverse().find(item=>item&&item.reportId&&item.reportTransfer?.status==='uploaded');
  if(confirmed)setReportTransferStatus(confirmed.reportId,'uploaded','Der JSON-Bericht vom '+confirmed.date+' wurde bereits vom Server bestätigt.');
 }
+function renderLastReportEmailAction(){
+ const button=$('prepareLastReportEmail'),note=$('homeEmailPdfNote');
+ if(!button||!note)return;
+ const latest=getHistory().slice().reverse().find(item=>item&&item.reportId);
+ const available=!!latest&&latest.reportTransfer?.status==='uploaded';
+ button.classList.toggle('hidden',!available);
+ note.classList.toggle('hidden',!available);
+ if(available){
+  button.textContent='E-Mail für den Bericht vom '+latest.date+' vorbereiten';
+  button.onclick=()=>openReportEmailDraft(latest.reportId);
+ }else{
+  button.onclick=null;
+ }
+}
+function openReportEmailDraft(reportId){
+ const report=getHistory().find(item=>item&&item.reportId===reportId);
+ if(!report||report.reportTransfer?.status!=='uploaded'){
+  alert('Für diesen Bericht liegt noch keine Serverbestätigung vor. Bitte warte auf die Bestätigung.');
+  flushPendingReports();
+  scheduleReportRetry();
+  return;
+ }
+ const body=buildEmailSummary(report),recipient='schlegel21gpt@gmail.com';
+ const subject='Englischtraining – Bericht '+report.date;
+ window.location.href='mailto:'+recipient+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+}
 function setReportTransferStatus(reportId,state,message){
  const activeId=$('report').dataset.reportId;
  const updateBox=box=>{
@@ -153,6 +179,7 @@ function setReportTransferStatus(reportId,state,message){
  };
  updateBox($('homeReportTransferStatus'));
  if(!reportId||!activeId||reportId===activeId)updateBox($('reportTransferStatus'));
+ renderLastReportEmailAction();
 }
 function updateStoredReportTransfer(reportId,details){
  const history=getHistory(),item=history.find(x=>x.reportId===reportId);
@@ -932,23 +959,13 @@ function buildEmailSummary(report){
  ].join('\n');
 }
 $('emailReport').onclick=()=>{
- const reportDate=$('report').dataset.reportDate||dateKey;
- const report=getHistory().find(x=>x.reportId===$('report').dataset.reportId)||getHistory().slice(-1)[0]||null;
- if(!report||!report.reportId){alert('Der Trainingsbericht konnte nicht gefunden werden. Bitte lade die Seite nicht neu, bevor du den Bericht gesichert hast.');return;}
- if(report.reportTransfer?.status!=='uploaded'){
-  alert('Die automatische JSON-Übertragung ist noch nicht vom Server bestätigt. Bitte warte auf die Bestätigung; ein E-Mail-Entwurf wird bis dahin nicht geöffnet.');
-  flushPendingReports();
-  scheduleReportRetry();
-  return;
- }
- const body=buildEmailSummary(report),recipient='schlegel21gpt@gmail.com';
- const subject='Englischtraining – Bericht '+reportDate;
- const mailto='mailto:'+recipient+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
- window.location.href=mailto;
+ const reportId=$('report').dataset.reportId;
+ if(!reportId){alert('Der Trainingsbericht konnte nicht gefunden werden.');return;}
+ openReportEmailDraft(reportId);
 };
 $('home').onclick=()=>{renderHistory();showAppView('home');};
 $('csv').onclick=()=>{const h=getHistory(),names=['Vocabulary','Grammar','Reading','Listening','Writing','Translation','Viewing'];const base=['Date','Session mode','First try correct without hints','First try total','First try %','Final correct','Final total','Final %','Hints used','Checks used','Duration minutes'];const areaHeaders=names.flatMap(n=>[`${n} first try %`,`${n} final correct`,`${n} final total`,`${n} attempts`,`${n} hints`]);const rows=[base.concat(areaHeaders),...h.map(x=>{const main=[x.date,x.mode||'legacy',x.firstScore??'',x.firstTotal??'',x.firstPercent??'',x.finalScore??x.score??'',x.finalTotal??x.total??'',x.finalPercent??x.percent??'',x.hints??'',x.attemptCount??'',x.minutes??''];const detail=names.flatMap(n=>{const a=x.areaStats?.[n];return [a?.firstAccuracy??'',a?.finalCorrect??'',a?.finalTotal??'',a?.attempts??'',a?.hints??'']});return main.concat(detail)})];const escCsv=v=>'\"'+String(v??'').replace(/\"/g,'\"\"')+'\"';const blob=new Blob(['\ufeff'+rows.map(r=>r.map(escCsv).join(';')).join('\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Englischtraining_Verlauf.csv';a.click();URL.revokeObjectURL(a.href)};
-function init(){const hist=getHistory();$('availability').textContent=allowedDays.includes(today.getDay())?`Heute ist Trainingstag. ${WORDS.length} Vokabeleinträge sind vorhanden. Freigegebene Schulbuchseiten: ${getUnlockedSchoolPages().join(', ')}.`:'Die regulären Trainingstage sind Montag, Mittwoch, Freitag und Sonntag.';$('start').disabled=!allowedDays.includes(today.getDay());renderSchoolPageChoices();renderVocabularyLibrary();renderVoiceSettings();tryRestore();renderHistory();showAppView('home');restorePendingReportFromHistory();flushPendingReports()}
+function init(){const hist=getHistory();$('availability').textContent=allowedDays.includes(today.getDay())?`Heute ist Trainingstag. ${WORDS.length} Vokabeleinträge sind vorhanden. Freigegebene Schulbuchseiten: ${getUnlockedSchoolPages().join(', ')}.`:'Die regulären Trainingstage sind Montag, Mittwoch, Freitag und Sonntag.';$('start').disabled=!allowedDays.includes(today.getDay());renderSchoolPageChoices();renderVocabularyLibrary();renderVoiceSettings();tryRestore();renderHistory();showAppView('home');restorePendingReportFromHistory();renderLastReportEmailAction();flushPendingReports()}
 init();
 </script>
 </body></html>
