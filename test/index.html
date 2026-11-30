@@ -52,7 +52,7 @@
 </style>
 </head>
 <body>
-<header><div class="header-inner"><div class="tag" style="color:#dbeafe">English · Klasse 7 · TESTINSTANZ · Version 4.0</div><h1>English Training</h1><div class="notice warning" style="margin-top:12px"><b>TESTUMGEBUNG</b> · Hier kannst du Tests durchführen. Lernverlauf, Schulbuchfreigaben und Zwischenspeicher sind vollständig von der produktiven Website getrennt. Testberichte sind keine echten Leistungsnachweise.</div><div class="sub">30 Minuten · 7 Lernbereiche · Schritt für Schritt besser werden</div><div class="pills"><span class="pill" id="today"></span><span class="pill">Testinstanz · täglich verfügbar</span><span class="pill">16:00 Uhr empfohlen</span></div></div></header>
+<header><div class="header-inner"><div class="tag" style="color:#dbeafe">English · Klasse 7 · TESTINSTANZ · Version 4.1</div><h1>English Training</h1><div class="notice warning" style="margin-top:12px"><b>TESTUMGEBUNG</b> · Hier kannst du Tests durchführen. Lernverlauf, Schulbuchfreigaben und Zwischenspeicher sind vollständig von der produktiven Website getrennt. Testberichte sind keine echten Leistungsnachweise.</div><div class="sub">30 Minuten · 7 Lernbereiche · Schritt für Schritt besser werden</div><div class="pills"><span class="pill" id="today"></span><span class="pill">Testinstanz · täglich verfügbar</span><span class="pill">16:00 Uhr empfohlen</span></div></div></header>
 <main class="wrap">
 <nav class="tabs no-print" id="mainNav" aria-label="Hauptnavigation">
   <button type="button" class="tab active" data-app-tab="home" aria-current="page">Übersicht</button>
@@ -75,7 +75,7 @@
 </section>
 <section class="card hidden" id="progressCard" data-app-view="progress"><h2>Mein Lernfortschritt</h2><div id="progressDashboard" class="muted">Noch keine eigenständigen Trainingseinheiten gespeichert.</div></section>
 <div id="lesson" class="hidden"></div>
-<section id="report" class="card hidden"><div class="tag">TEST REPORT · Version 4.0</div><h2>Dein Tagesbericht</h2><div class="notice warning"><b>TESTBERICHT</b> · Dieser Bericht stammt aus der Testinstanz und darf nicht in den persönlichen Lernfortschritt übernommen werden.</div><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden no-print" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der JSON-Bericht wird automatisch an den Server übertragen. Ein JSON-Anhang ist nicht erforderlich. Bitte füge weiterhin den PDF-Bericht bei: Die bestehende E-Mail-Verarbeitung nutzt ihn noch als Auslöser für die [PDF-EXTRACTED]-Begleitmail. Die JSON-Daten bleiben die Grundlage der Auswertung.</p></section>
+<section id="report" class="card hidden"><div class="tag">TEST REPORT · Version 4.1</div><h2>Dein Tagesbericht</h2><div class="notice warning"><b>TESTBERICHT</b> · Dieser Bericht stammt aus der Testinstanz und darf nicht in den persönlichen Lernfortschritt übernommen werden.</div><div id="reportBody"></div><div id="reportTransferStatus" class="notice hidden no-print" role="status" aria-live="polite"></div><div class="actions no-print"><button id="pdf">PDF speichern / drucken</button><button class="secondary" id="emailReport">E-Mail vorbereiten</button><button class="secondary" id="home">Zur Übersicht</button></div><p class="muted no-print">Der JSON-Bericht wird automatisch an den Server übertragen. Ein JSON-Anhang ist nicht erforderlich. Bitte füge weiterhin den PDF-Bericht bei: Die bestehende E-Mail-Verarbeitung nutzt ihn noch als Auslöser für die [PDF-EXTRACTED]-Begleitmail. Die JSON-Daten bleiben die Grundlage der Auswertung.</p></section>
 <section class="card hidden" id="historyCard" data-app-view="progress"><h2>Dein Lernverlauf</h2><p class="muted">Die Daten bleiben in diesem Browser auf diesem Tablet. Beim Löschen der Browserdaten kann der Verlauf verloren gehen.</p><div id="history">Noch keine abgeschlossenen Einheiten.</div><div class="actions"><button id="csv" class="secondary">Verlauf für Excel exportieren</button></div></section>
 <section class="card hidden" id="settingsCard" data-app-view="settings">
   <div class="tag">EINSTELLUNGEN</div>
@@ -114,7 +114,7 @@ function saveWeakTopics(q){localStorage.setItem('englishTrainingWeakTopics',JSON
 let sections=[], currentSession=null, draft=null, sessionIndex=0, started=0, listeningText='';
 const HISTORY_KEY='englishTrainingHistory',DRAFT_KEY='englishTrainingDraft',REPORT_QUEUE_KEY='englishTrainingPendingReports';
 const REPORT_SOURCE="English Training – Grade 7 TEST";
-const REPORT_TEST_MODE=true,REPORT_VERSION="4.0-test",REPORT_SCHEMA_VERSION="1.1";
+const REPORT_TEST_MODE=true,REPORT_VERSION="4.1-test",REPORT_SCHEMA_VERSION="1.1";
 let isFlushingReports=false;
 let reportRetryTimer=null;
 function scheduleReportRetry(){if(reportRetryTimer!==null)return;reportRetryTimer=window.setTimeout(()=>{reportRetryTimer=null;flushPendingReports()},30000)}
